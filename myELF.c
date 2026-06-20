@@ -1,0 +1,149 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <elf.h>
+
+char debug_mode;
+
+struct elf_file {
+    int fd;
+    void *map_start;
+    off_t size;
+    char name[128];
+};
+struct elf_file files[2] = {{-1, NULL, 0, ""}, {-1, NULL, 0, ""}};
+
+struct fun_desc {
+    char *name;
+    char index;
+    void (*fun)();
+};
+
+void toggle_debug_mode() {
+    if (debug_mode == 0) {
+        debug_mode = 1;
+        fprintf(stderr, "Debug flag now on\n");
+    } else {
+        debug_mode = 0;
+        fprintf(stderr, "Debug flag now off\n");
+    }
+}
+
+void examine_elf() {
+    int slot = -1;
+    for (int i = 0; i < 2; i++)
+        if (files[i].fd == -1) { slot = i; break; }
+    if (slot == -1) {
+        printf("Already have 2 ELF files open\n");
+        return;
+    }
+
+    char name[128];
+    printf("Enter ELF file name:\n");
+    if (fgets(name, sizeof(name), stdin) == NULL)
+        return;
+    name[strcspn(name, "\n")] = '\0';
+
+    int fd = open(name, O_RDONLY);
+    if (fd < 0) {
+        perror("open");
+        return;
+    }
+
+    off_t size = lseek(fd, 0, SEEK_END);
+    if (size < 0) {
+        perror("lseek");
+        close(fd);
+        return;
+    }
+
+    void *map_start = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (map_start == MAP_FAILED) {
+        perror("mmap");
+        close(fd);
+        return;
+    }
+
+    Elf32_Ehdr *ehdr = (Elf32_Ehdr *)map_start;
+    if (memcmp(ehdr->e_ident, ELFMAG, SELFMAG) != 0) {
+        printf("Not an ELF file\n");
+        munmap(map_start, size);
+        close(fd);
+        return;
+    }
+
+    files[slot].fd = fd;
+    files[slot].map_start = map_start;
+    files[slot].size = size;
+    strcpy(files[slot].name, name);
+
+    printf("Magic: %c%c%c\n",
+           ehdr->e_ident[EI_MAG1], ehdr->e_ident[EI_MAG2], ehdr->e_ident[EI_MAG3]);
+    char *enc;
+    if (ehdr->e_ident[EI_DATA] == ELFDATA2LSB)
+        enc = "2's complement, little endian";
+    else if (ehdr->e_ident[EI_DATA] == ELFDATA2MSB)
+        enc = "2's complement, big endian";
+    else
+        enc = "none";
+    printf("Data: %s\n", enc);
+    printf("Entry point address: 0x%x\n", ehdr->e_entry);
+    printf("Start of section headers: %d (bytes into file)\n", ehdr->e_shoff);
+    printf("Number of section headers: %d\n", ehdr->e_shnum);
+    printf("Size of section headers: %d (bytes)\n", ehdr->e_shentsize);
+    printf("Start of program headers: %d (bytes into file)\n", ehdr->e_phoff);
+    printf("Number of program headers: %d\n", ehdr->e_phnum);
+    printf("Size of program headers: %d (bytes)\n", ehdr->e_phentsize);
+}
+void print_section_names() { printf("not implemented yet\n"); }
+void print_symbols() { printf("not implemented yet\n"); }
+void print_relocations() { printf("not implemented yet\n"); }
+void check_merge() { printf("not implemented yet\n"); }
+void merge_elf() { printf("not implemented yet\n"); }
+
+void quit() {
+    for (int i = 0; i < 2; i++) {
+        if (files[i].map_start != NULL)
+            munmap(files[i].map_start, files[i].size);
+        if (files[i].fd >= 0)
+            close(files[i].fd);
+    }
+    exit(0);
+}
+
+struct fun_desc menu[] = {
+    {"Toggle >D<ebug Mode", 'D', toggle_debug_mode},
+    {"Examine ELF >F<ile", 'F', examine_elf},
+    {"Print Section >N<ames", 'N', print_section_names},
+    {"Print >S<ymbols", 'S', print_symbols},
+    {"Print >R<elocations", 'R', print_relocations},
+    {">C<heck Files for Merge", 'C', check_merge},
+    {">M<erge ELF Files", 'M', merge_elf},
+    {">Q<uit", 'Q', quit},
+    {NULL, 0, NULL}
+};
+
+int main() {
+    char input[128];
+    while (1) {
+        printf("Choose action:\n");
+        for (int i = 0; menu[i].name != NULL; i++)
+            printf("%s\n", menu[i].name);
+        if (fgets(input, sizeof(input), stdin) == NULL)
+            break;
+        int found = 0;
+        for (int j = 0; menu[j].name != NULL; j++) {
+            if (menu[j].index == input[0]) {
+                menu[j].fun();
+                found = 1;
+                break;
+            }
+        }
+        if (!found)
+            printf("function not supported\n");
+    }
+    return 0;
+}
