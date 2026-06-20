@@ -117,6 +117,7 @@ void print_section_names() {
                     ehdr->e_shstrndx, shdr[ehdr->e_shstrndx].sh_offset);
 
         printf("File %s sections:\n", files[s].name);
+        printf("[index] section_name section_address section_offset section_size  section_type\n");
         for (int i = 0; i < ehdr->e_shnum; i++) {
             char *sname = shstrtab + shdr[i].sh_name;
             if (debug_mode)
@@ -130,7 +131,64 @@ void print_section_names() {
     if (!any)
         printf("No ELF file open\n");
 }
-void print_symbols() { printf("not implemented yet\n"); }
+void print_symbols() {
+    int any_file = 0;
+    for (int s = 0; s < 2; s++) {
+        if (files[s].fd == -1)
+            continue;
+        any_file = 1;
+        void *map = files[s].map_start;
+        Elf32_Ehdr *ehdr = (Elf32_Ehdr *)map;
+        Elf32_Shdr *shdr = (Elf32_Shdr *)((char *)map + ehdr->e_shoff);
+        char *shstrtab = (char *)map + shdr[ehdr->e_shstrndx].sh_offset;
+
+        int has_syms = 0;
+        for (int i = 0; i < ehdr->e_shnum; i++)
+            if (shdr[i].sh_type == SHT_SYMTAB || shdr[i].sh_type == SHT_DYNSYM)
+                has_syms = 1;
+        if (!has_syms) {
+            printf("File %s has no symbols\n", files[s].name);
+            continue;
+        }
+
+        printf("File %s symbols:\n", files[s].name);
+        printf("[index] value section_index section_name symbol_name\n");
+        for (int i = 0; i < ehdr->e_shnum; i++) {
+            if (shdr[i].sh_type != SHT_SYMTAB && shdr[i].sh_type != SHT_DYNSYM)
+                continue;
+            Elf32_Sym *syms = (Elf32_Sym *)((char *)map + shdr[i].sh_offset);
+            const char *strname = (shdr[i].sh_type == SHT_DYNSYM) ? ".dynstr" : ".strtab";
+            char *strtab = NULL;
+            for (int k = 0; k < ehdr->e_shnum; k++)
+                if (strcmp(shstrtab + shdr[k].sh_name, strname) == 0) {
+                    strtab = (char *)map + shdr[k].sh_offset;
+                    break;
+                }
+            int n = shdr[i].sh_size / sizeof(Elf32_Sym);
+            if (debug_mode)
+                fprintf(stderr, "%s (section %d) size=0x%x count=%d\n",
+                        shstrtab + shdr[i].sh_name, i, shdr[i].sh_size, n);
+            for (int j = 0; j < n; j++) {
+                char *sname = strtab + syms[j].st_name;
+                if (sname[0] == '\0')
+                    sname = "-";
+                Elf32_Half shndx = syms[j].st_shndx;
+                char *secname;
+                if (shndx >= ehdr->e_shnum)
+                    secname = "-";
+                else {
+                    secname = shstrtab + shdr[shndx].sh_name;
+                    if (secname[0] == '\0')
+                        secname = "-";
+                }
+                printf("[%d] 0x%x %d %s %s\n",
+                       j, syms[j].st_value, shndx, secname, sname);
+            }
+        }
+    }
+    if (!any_file)
+        printf("No ELF file open\n");
+}
 void print_relocations() { printf("not implemented yet\n"); }
 void check_merge() { printf("not implemented yet\n"); }
 void merge_elf() { printf("not implemented yet\n"); }
