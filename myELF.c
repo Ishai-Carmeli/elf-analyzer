@@ -35,7 +35,10 @@ void toggle_debug_mode() {
 void examine_elf() {
     int slot = -1;
     for (int i = 0; i < 2; i++)
-        if (files[i].fd == -1) { slot = i; break; }
+        if (files[i].fd == -1) {
+            slot = i;
+            break;
+        }
     if (slot == -1) {
         printf("Already have 2 ELF files open\n");
         return;
@@ -98,7 +101,35 @@ void examine_elf() {
     printf("Number of program headers: %d\n", ehdr->e_phnum);
     printf("Size of program headers: %d (bytes)\n", ehdr->e_phentsize);
 }
-void print_section_names() { printf("not implemented yet\n"); }
+void print_section_names() {
+    int any = 0;
+    for (int s = 0; s < 2; s++) {
+        if (files[s].fd == -1)
+            continue;
+        any = 1;
+        void *map = files[s].map_start;
+        Elf32_Ehdr *ehdr = (Elf32_Ehdr *)map;
+        Elf32_Shdr *shdr = (Elf32_Shdr *)((char *)map + ehdr->e_shoff);
+        char *shstrtab = (char *)map + shdr[ehdr->e_shstrndx].sh_offset;
+
+        if (debug_mode)
+            fprintf(stderr, "shstrndx=%d shstrtab offset=0x%x\n",
+                    ehdr->e_shstrndx, shdr[ehdr->e_shstrndx].sh_offset);
+
+        printf("File %s sections:\n", files[s].name);
+        for (int i = 0; i < ehdr->e_shnum; i++) {
+            char *sname = shstrtab + shdr[i].sh_name;
+            if (debug_mode)
+                fprintf(stderr, "  [%d] sh_name offset=0x%x\n", i, shdr[i].sh_name);
+            printf("[%d] %s 0x%x 0x%x 0x%x %d\n",
+                   i, sname,
+                   shdr[i].sh_addr, shdr[i].sh_offset,
+                   shdr[i].sh_size, shdr[i].sh_type);
+        }
+    }
+    if (!any)
+        printf("No ELF file open\n");
+}
 void print_symbols() { printf("not implemented yet\n"); }
 void print_relocations() { printf("not implemented yet\n"); }
 void check_merge() { printf("not implemented yet\n"); }
