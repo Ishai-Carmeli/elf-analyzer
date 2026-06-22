@@ -101,6 +101,7 @@ void examine_elf() {
     printf("Number of program headers: %d\n", ehdr->e_phnum);
     printf("Size of program headers: %d (bytes)\n", ehdr->e_phentsize);
 }
+
 void print_section_names() {
     int any = 0;
     for (int s = 0; s < 2; s++) {
@@ -131,6 +132,7 @@ void print_section_names() {
     if (!any)
         printf("No ELF file open\n");
 }
+
 void print_symbols() {
     int any_file = 0;
     for (int s = 0; s < 2; s++) {
@@ -189,6 +191,7 @@ void print_symbols() {
     if (!any_file)
         printf("No ELF file open\n");
 }
+
 void print_relocations() {
     int any_file = 0;
     for (int s = 0; s < 2; s++) {
@@ -249,6 +252,7 @@ void print_relocations() {
     if (!any_file)
         printf("No ELF file open\n");
 }
+
 Elf32_Shdr *get_section_header_table(void *map_start) {
     Elf32_Ehdr *ehdr = (Elf32_Ehdr *)map_start;
     return (Elf32_Shdr *)((char *)map_start + ehdr->e_shoff);
@@ -431,7 +435,7 @@ int main() {
         for (int i = 0; menu[i].name != NULL; i++)
             printf("%s\n", menu[i].name);
         if (fgets(input, sizeof(input), stdin) == NULL)
-            break;
+            quit();
         int found = 0;
         for (int j = 0; menu[j].name != NULL; j++) {
             if (menu[j].index == input[0]) {
