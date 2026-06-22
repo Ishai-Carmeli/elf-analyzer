@@ -249,7 +249,96 @@ void print_relocations() {
     if (!any_file)
         printf("No ELF file open\n");
 }
-void check_merge() { printf("not implemented yet\n"); }
+Elf32_Shdr *get_section_header_table(void *map_start) {
+    Elf32_Ehdr *ehdr = (Elf32_Ehdr *)map_start;
+    return (Elf32_Shdr *)((char *)map_start + ehdr->e_shoff);
+}
+
+char *get_section_name(void *map_start, int index) {
+    Elf32_Ehdr *ehdr = (Elf32_Ehdr *)map_start;
+    Elf32_Shdr *section_headers = get_section_header_table(map_start);
+    return (char *)map_start
+         + section_headers[ehdr->e_shstrndx].sh_offset
+         + section_headers[index].sh_name;
+}
+
+int find_section_by_name(void *map_start, const char *target_name) {
+    Elf32_Ehdr *ehdr = (Elf32_Ehdr *)map_start;
+    for (int i = 0; i < ehdr->e_shnum; i++)
+        if (strcmp(get_section_name(map_start, i), target_name) == 0)
+            return i;
+    return -1;
+}
+
+Elf32_Sym *get_symbol_table(void *map_start) {
+    int index = find_section_by_name(map_start, ".symtab");
+    if (index < 0)
+        return NULL;
+    return (Elf32_Sym *)((char *)map_start + get_section_header_table(map_start)[index].sh_offset);
+}
+
+int get_symbol_count(void *map_start) {
+    int index = find_section_by_name(map_start, ".symtab");
+    if (index < 0)
+        return 0;
+    return get_section_header_table(map_start)[index].sh_size / sizeof(Elf32_Sym);
+}
+
+char *get_symbol_string_table(void *map_start) {
+    int index = find_section_by_name(map_start, ".strtab");
+    return (char *)map_start + get_section_header_table(map_start)[index].sh_offset;
+}
+
+Elf32_Sym *find_symbol_by_name(void *map_start, const char *target_name) {
+    Elf32_Sym *symbols = get_symbol_table(map_start);
+    if (symbols == NULL)
+        return NULL;
+    int symbol_count = get_symbol_count(map_start);
+    char *string_table = get_symbol_string_table(map_start);
+    for (int j = 0; j < symbol_count; j++)
+        if (strcmp(string_table + symbols[j].st_name, target_name) == 0)
+            return &symbols[j];
+    return NULL;
+}
+
+void check_one_way(void *map_a, void *map_b) {
+    Elf32_Sym *symbols = get_symbol_table(map_a);
+    int symbol_count = get_symbol_count(map_a);
+    char *string_table = get_symbol_string_table(map_a);
+    for (int j = 1; j < symbol_count; j++) {
+        char *name = string_table + symbols[j].st_name;
+        if (name[0] == '\0')
+            continue;
+        int defined_in_a = symbols[j].st_shndx != SHN_UNDEF;
+        Elf32_Sym *other = find_symbol_by_name(map_b, name);
+        int defined_in_b = other != NULL && other->st_shndx != SHN_UNDEF;
+        if (!defined_in_a && !defined_in_b)
+            printf("Symbol %s undefined\n", name);
+        else if (defined_in_a && defined_in_b)
+            printf("Symbol %s multiply defined\n", name);
+    }
+}
+
+void check_merge() {
+    if (files[0].fd == -1 || files[1].fd == -1) {
+        printf("Need two ELF files\n");
+        return;
+    }
+    for (int s = 0; s < 2; s++) {
+        Elf32_Ehdr *ehdr = (Elf32_Ehdr *)files[s].map_start;
+        Elf32_Shdr *section_headers = get_section_header_table(files[s].map_start);
+        int symtab_count = 0;
+        for (int i = 0; i < ehdr->e_shnum; i++)
+            if (section_headers[i].sh_type == SHT_SYMTAB)
+                symtab_count++;
+        if (symtab_count != 1) {
+            printf("feature not supported\n");
+            return;
+        }
+    }
+    check_one_way(files[0].map_start, files[1].map_start);
+    check_one_way(files[1].map_start, files[0].map_start);
+}
 void merge_elf() { printf("not implemented yet\n"); }
 
 void quit() {
