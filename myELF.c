@@ -339,7 +339,68 @@ void check_merge() {
     check_one_way(files[0].map_start, files[1].map_start);
     check_one_way(files[1].map_start, files[0].map_start);
 }
-void merge_elf() { printf("not implemented yet\n"); }
+
+void merge_elf() {
+    if (files[0].fd == -1 || files[1].fd == -1) {
+        printf("Need two ELF files\n");
+        return;
+    }
+    
+    void *m1 = files[0].map_start;
+    Elf32_Ehdr *e1 = (Elf32_Ehdr *)m1;
+
+    int out = open("out.ro", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (out < 0) {
+        perror("open");
+        return;
+    }
+
+    Elf32_Ehdr out_ehdr = *e1;
+    write(out, &out_ehdr, sizeof(out_ehdr));
+
+    void *m2 = files[1].map_start;
+    Elf32_Shdr *f1_sht = get_section_header_table(m1);
+    int shnum = e1->e_shnum;
+
+    Elf32_Shdr sht[shnum];
+    memcpy(sht, f1_sht, shnum * sizeof(Elf32_Shdr));
+
+    int offset = sizeof(out_ehdr);
+
+    for (int i = 0; i < shnum; i++) {
+        if (f1_sht[i].sh_type == SHT_NULL)
+            continue;
+
+        char *name = get_section_name(m1, i);
+        int mergeable = !strcmp(name, ".text") || !strcmp(name, ".data") || !strcmp(name, ".rodata");
+
+        sht[i].sh_offset = offset;
+        int len = f1_sht[i].sh_size;
+        write(out, (char *)m1 + f1_sht[i].sh_offset, len);
+
+        if (mergeable) {
+            int j = find_section_by_name(m2, name);
+            if (j >= 0) {
+                Elf32_Shdr *f2_sht = get_section_header_table(m2);
+                write(out, (char *)m2 + f2_sht[j].sh_offset, f2_sht[j].sh_size);
+                len += f2_sht[j].sh_size;
+            }
+        }
+
+        sht[i].sh_size = len;
+        offset += len;
+    }
+
+    int shoff = offset;
+    write(out, sht, shnum * sizeof(Elf32_Shdr));
+
+    out_ehdr.e_shoff = shoff;
+    lseek(out, 0, SEEK_SET);
+    write(out, &out_ehdr, sizeof(out_ehdr));
+
+    close(out);
+    printf("Merged into out.ro\n");
+}
 
 void quit() {
     for (int i = 0; i < 2; i++) {

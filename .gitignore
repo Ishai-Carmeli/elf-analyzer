@@ -1,3 +1,4 @@
 object-file-examples
 *.out
 myELF
+*.ro
